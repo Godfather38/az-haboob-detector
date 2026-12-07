@@ -1,5 +1,6 @@
 """Collect enabled public AZ511 interstate camera views at two-minute intervals."""
 import hashlib
+import io
 import json
 import logging
 import re
@@ -8,7 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from urllib.request import request, urlopen
+from urllib.request import Request, urlopen
+
+from PIL import Image
 
 ROOT = "https://az511.gov"
 DATA = Path(__file__).resolve().parent / "data"
@@ -52,20 +55,19 @@ def capture(view):
     try:
         with urlopen(ROOT + view["url"], timeout=12) as response:
             body = response.read()
-        if body.startswith(b"\xff\xd8") and body.endswith(b"\xff\xd9"):
-            ext = "jpg"
-        elif body.startswith(b"\x89PNG\r\n\x1a\n"):
-            if hashlib.sha256(body).hexdigest() == OFFLINE_PNG:
-                return "offline"
-            ext = "png"
-        else:
-            raise ValueError("No complete JPEG or PNG")
+        if body.startswith(b"\x89PNG") and hashlib.sha256(body).hexdigest() == OFFLINE_PNG:
+            return "offline"
+        with Image.open(io.BytesIO(body)) as source:
+            if source.width > 640:
+                height = max(1, round(640 * source.height / source.width))
+                source = source.resize((640, height), Image.Resampling.LANCZOS)
+            image = source.convert("RGB")
         now = datetime.now(timezone.utc)
         path = DATA / now.strftime("%Y-%m-%d") / str(view["site"]) / str(view["view"])
         path.mkdir(parents=True, exist_ok=True)
-        target = path / now.strftime(f"%H%M%SZ.{ext}")
+        target = path / now.strftime("%H%M%SZ.jpg")
         tmp = target.with_suffix(".tmp")
-        tmp.write_bytes(body)
+        image.save(tmp, format="JPEG", quality=80, optimize=True)
         tmp.replace(target)
         return "saved"
     except Exception as exc:
