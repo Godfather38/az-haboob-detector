@@ -1,12 +1,14 @@
 """Collect enabled public AZ511 interstate camera views at two-minute intervals."""
+import hashlib
 import json
 import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import request, urlopen
 
 ROOT = "https://az511.gov"
 DATA = Path(__file__).resolve().parent / "data"
@@ -43,6 +45,9 @@ def inventory():
     return list(views.values())
 
 
+OFFLINE_PNG = "e608c39b77e5480ce13682b571638e4246ff519dd6c79402c393db5e273aab19"
+
+
 def capture(view):
     try:
         with urlopen(ROOT + view["url"], timeout=12) as response:
@@ -50,6 +55,8 @@ def capture(view):
         if body.startswith(b"\xff\xd8") and body.endswith(b"\xff\xd9"):
             ext = "jpg"
         elif body.startswith(b"\x89PNG\r\n\x1a\n"):
+            if hashlib.sha256(body).hexdigest() == OFFLINE_PNG:
+                return "offline"
             ext = "png"
         else:
             raise ValueError("No complete JPEG or PNG")
@@ -60,15 +67,16 @@ def capture(view):
         tmp = target.with_suffix(".tmp")
         tmp.write_bytes(body)
         tmp.replace(target)
-        return 1
+        return "saved"
     except Exception as exc:
         logging.warning("view %s: %s", view["view"], exc)
-        return 0
+        return "error"
 
 
 def main():
     DATA.mkdir(exist_ok=True)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    logger = RotatingFileHandler(DATA / "collector.log", maxBytes=2_000_000, backupCount=2)
+    logging.basicConfig(level=logging.INFO, handlers=[logger], format="%(asctime)s %(message)s")
     views = []
     refresh = 0
     with ThreadPoolExecutor(8) as pool:
@@ -80,8 +88,9 @@ def main():
                     refresh = started + 21600
                 except Exception:
                     logging.exception("Inventory refresh failed")
-            saved = sum(pool.map(capture, views))
-            logging.info("Saved %d of %d camera views", saved, len(views))
+            results = list(pool.map(capture, views))
+            logging.info("Saved %d of %d views (%d offline, %d errors)",
+                         results.count("saved"), len(views), results.count("offline"), results.count("error"))
             time.sleep(max(0, 120 - (time.monotonic() - started)))
 
 
