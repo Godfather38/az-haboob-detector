@@ -48,14 +48,24 @@ def inventory():
     return list(views.values())
 
 
-OFFLINE_PNG = "e608c39b77e5480ce13682b571638e4246ff519dd6c79402c393db5e273aab19"
+OFFLINE_DIGESTS = {
+    # AZ511 "No live camera feed" PNG.
+    "e608c39b77e5480ce13682b571638e4246ff519dd6c79402c393db5e273aab19",
+    # Crossed-camera icon, as served and as encoded in earlier local captures.
+    "23f87fa28f6f815c78d68d5d3ab939e0025463e4dd61d28ab55bb4dacea0e8b5",
+    "ab99e918cb7ed0b1624e86b8fbd35eb23f515d48607f788d778b141a1e88901d",
+}
+
+
+def is_offline_frame(body):
+    return hashlib.sha256(body).hexdigest() in OFFLINE_DIGESTS
 
 
 def capture(view):
     try:
         with urlopen(ROOT + view["url"], timeout=12) as response:
             body = response.read()
-        if body.startswith(b"\x89PNG") and hashlib.sha256(body).hexdigest() == OFFLINE_PNG:
+        if is_offline_frame(body):
             return "offline"
         with Image.open(io.BytesIO(body)) as source:
             if source.width > 640:
