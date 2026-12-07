@@ -24,6 +24,8 @@ The fixed 19-example test set holds out the entire August 8, 2025 storm video (f
 
 Both scored 18/19. EfficientNet flagged the clear I-40 photo at 0.966; CLIP flagged a different daytime photo. Warmed student inference on predecoded inputs ran at 45.6 pairs/second on the local RTX 5070 Ti. This excludes image reading. [Baseline details](BASELINE.md)
 
+A separate overnight capture produced 192 paired views, with observed capture gaps of 563–600 seconds. The warmed student scored the full pass in 2.67 seconds including image I/O. Fifteen earlier/current files were identical. Four alerts fired. Visual inspection found headlight glare or low-light infrared imagery in three and a crossed-out camera icon in one. No alert showed a visible dust wall. This was one collection cycle.
+
 See `student-manifest.csv` for source IDs, splits, labels and times. Training requires the listed files under `data/`. To reproduce the fit on those local inputs:
 
 ```powershell
